@@ -1,0 +1,663 @@
+{
+  "name": "Project 2",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1968,
+        -784
+      ],
+      "id": "e2369ee3-4bde-42f4-a9c3-acb488855e7b",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bec99538-9f9b-4beb-ab0f-f865db858531",
+              "name": "report_week",
+              "value": " 2014-08-18",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -1872,
+        -352
+      ],
+      "id": "1fc55046-acb9-4bc0-a5f2-535174462ffd",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nif (items.length !== 1) {\n  throw new Error('Expected exactly one input item.');\n}\n\nconst rawDate = items[0].json.report_week.trim();\n\nif (rawDate === undefined || rawDate === null || rawDate === '') {\n  return [{ json: { report_week: null } }];\n}\n\nif (typeof rawDate !== 'string') {\n  throw new Error('report_week must be a string in YYYY-MM-DD format.');\n}\n\nconst match = rawDate.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);\n\nif (!match) {\n  throw new Error('Invalid date format. Use YYYY-MM-DD.');\n}\n\nconst date = new Date(`${rawDate}T00:00:00Z`);\n\nif (\n  Number.isNaN(date.getTime()) ||\n  date.toISOString().slice(0, 10) !== rawDate\n) {\n  throw new Error('Invalid calendar date.');\n}\n\nif (date.getUTCDay() !== 1) {\n  throw new Error('report_week must be a Monday.');\n}\n\nreturn [{ json: { report_week: rawDate } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1744,
+        -144
+      ],
+      "id": "6de28ab4-bacb-458c-b35d-bd111084e62b",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nSELECT\n    CONVERT(varchar(10), WeekStart, 23) AS WeekStart,\n    Sessions,\n    SessionsWithOrder,\n    Orders,\n    GrossRevenue,\n    COGS,\n    RefundUSD,\n    RefundedOrders\nFROM dbo.vw_WeeklyKPIs\nWHERE IsCompleteWeek = 1\n  AND WeekStart BETWEEN\n      DATEADD(DAY, -56, '{{ $(\"Microsoft SQL\").first().json.report_week }}')\n      AND '{{ $(\"Microsoft SQL\").first().json.report_week }}'\nORDER BY WeekStart;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.3,
+      "position": [
+        -1024,
+        -160
+      ],
+      "id": "f7515784-c2f1-42d0-8378-1b80ed5d2efa",
+      "name": "Microsoft SQL1",
+      "credentials": {
+        "microsoftSql": {
+          "id": "5AHRzDXx8IQBvW0k",
+          "name": "Microsoft SQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nSELECT\n    CONVERT(varchar(10), WeekStart, 23) AS WeekStart,\n    Orders,\n    RefundedOrders\nFROM dbo.vw_WeeklyKPIs\nWHERE IsCompleteWeek = 1\n  AND WeekStart <= DATEADD(\n      DAY,\n      -(14 + 6),\n      '{{ $(\"Microsoft SQL\").first().json.last_order_date }}'\n  )\nORDER BY WeekStart;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.3,
+      "position": [
+        -816,
+        -160
+      ],
+      "id": "ede445b0-7dd4-4bd9-bb25-80d3f658eec0",
+      "name": "Q3 return history",
+      "executeOnce": true,
+      "credentials": {
+        "microsoftSql": {
+          "id": "5AHRzDXx8IQBvW0k",
+          "name": "Microsoft SQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    Channel,\n    DeviceType,\n    SUM(Sessions) AS Sessions,\n    SUM(SessionsWithOrder) AS SessionsWithOrder,\n    SUM(Orders) AS Orders,\n    SUM(GrossRevenue) AS GrossRevenue,\n    SUM(COGS) AS COGS\nFROM dbo.vw_WeeklyMart\nWHERE WeekStart BETWEEN DATEADD(\n        DAY,\n        -21,\n        '{{ $(\"Microsoft SQL\").first().json.report_week }}'\n    )\n    AND '{{ $(\"Microsoft SQL\").first().json.report_week }}'\nGROUP BY\n    Channel,\n    DeviceType;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.3,
+      "position": [
+        -400,
+        -288
+      ],
+      "id": "652550bf-505b-4566-8f1f-83f24b11a6ef",
+      "name": "Q5 Channel and Device",
+      "executeOnce": true,
+      "credentials": {
+        "microsoftSql": {
+          "id": "5AHRzDXx8IQBvW0k",
+          "name": "Microsoft SQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst getRows = (nodeName) => $items(nodeName).map(item => item.json);\nconst num = value => Number(value ?? 0);\n\nconst dates = getRows(\"Microsoft SQL\")[0];\nconst weeks = getRows(\"Microsoft SQL1\");\nconst returnHistory = getRows(\"Q3 return history\");\nconst productHistory = getRows(\"Q4 Product Refunds\");\nconst channelHistory = getRows(\"Q5 Channel and Device\");\nconst config = $(\"Config\").first().json;\n\nconst reportWeek = dates.report_week;\nconst lastOrderDate = dates.last_order_date;\n\nconst thresholds = {\n  convDrop: num(config.conv_drop),\n  convSe: num(config.conv_se),\n  returnMultiplier: num(config.ret_mult),\n  returnMinOrders: num(config.ret_min_orders),\n  refundDays: num(config.refund_days),\n  productMultiplier: num(config.product_mult),\n  productMinItems: num(config.product_min_items),\n};\n\nconst sortedWeeks = [...weeks].sort(\n  (a, b) => a.WeekStart.localeCompare(b.WeekStart)\n);\n\nconst current = sortedWeeks.find(w => w.WeekStart === reportWeek);\nif (!current) {\n  throw new Error(`Report week ${reportWeek} was not found in Q2.`);\n}\n\nconst previous = sortedWeeks.find(\n  w => w.WeekStart === addDays(reportWeek, -7)\n);\n\nconst prior8 = sortedWeeks.filter(\n  w => w.WeekStart < reportWeek\n);\n\nif (!previous || prior8.length !== 8) {\n  throw new Error(\"Q2 must contain the report week and exactly 8 prior weeks.\");\n}\n\nfunction addDays(dateString, days) {\n  const d = new Date(`${dateString}T00:00:00Z`);\n  d.setUTCDate(d.getUTCDate() + days);\n  return d.toISOString().slice(0, 10);\n}\n\nfunction sum(rows, field) {\n  return rows.reduce((total, row) => total + num(row[field]), 0);\n}\n\nfunction median(values) {\n  const sorted = [...values].sort((a, b) => a - b);\n  if (!sorted.length) return 0;\n  const middle = Math.floor(sorted.length / 2);\n  return sorted.length % 2\n    ? sorted[middle]\n    : (sorted[middle - 1] + sorted[middle]) / 2;\n}\n\nfunction pct(value) {\n  return `${(value * 100).toFixed(2)}%`;\n}\n\nfunction money(value) {\n  return `$${value.toFixed(2)}`;\n}\n\nfunction integer(value) {\n  return Math.round(value).toLocaleString(\"en-US\");\n}\n\nfunction change(currentValue, previousValue) {\n  if (previousValue === 0) return \"N/A\";\n  const result = (currentValue / previousValue) - 1;\n  return `${result > 0 ? \"+\" : \"\"}${(result * 100).toFixed(2)}%`;\n}\n\nfunction makeKpi(currentValue, previousValue, trailingValue, formatter) {\n  return {\n    value: currentValue,\n    display: formatter(currentValue),\n    prev_display: formatter(previousValue),\n    change_display: change(currentValue, previousValue),\n    trailing8_display: formatter(trailingValue),\n  };\n}\n\n// KPI calculations\nconst sessions = num(current.Sessions);\nconst orders = num(current.Orders);\nconst sessionsWithOrder = num(current.SessionsWithOrder);\nconst revenue = num(current.GrossRevenue);\nconst cogs = num(current.COGS);\n\nconst previousSessions = num(previous.Sessions);\nconst previousOrders = num(previous.Orders);\nconst previousSessionsWithOrder = num(previous.SessionsWithOrder);\nconst previousRevenue = num(previous.GrossRevenue);\nconst previousCogs = num(previous.COGS);\n\nconst trailingSessions = sum(prior8, \"Sessions\") / 8;\nconst trailingOrders = sum(prior8, \"Orders\") / 8;\n\nconst conversion = sessionsWithOrder / sessions;\nconst previousConversion = previousSessionsWithOrder / previousSessions;\nconst trailingConversion =\n  sum(prior8, \"SessionsWithOrder\") / sum(prior8, \"Sessions\");\n\nconst aov = revenue / orders;\nconst previousAov = previousRevenue / previousOrders;\nconst trailingAov = sum(prior8, \"GrossRevenue\") / sum(prior8, \"Orders\");\n\nconst rps = revenue / sessions;\nconst previousRps = previousRevenue / previousSessions;\nconst trailingRps = sum(prior8, \"GrossRevenue\") / sum(prior8, \"Sessions\");\n\nconst grossProfit = revenue - cogs;\nconst previousGrossProfit = previousRevenue - previousCogs;\nconst grossProfitPerSession = grossProfit / sessions;\nconst previousGrossProfitPerSession =\n  previousGrossProfit / previousSessions;\n\nconst trailingGrossProfitPerSession =\n  (sum(prior8, \"GrossRevenue\") - sum(prior8, \"COGS\")) /\n  sum(prior8, \"Sessions\");\n\nconst kpis = {\n  sessions: makeKpi(\n    sessions, previousSessions, trailingSessions, integer\n  ),\n  orders: makeKpi(\n    orders, previousOrders, trailingOrders, integer\n  ),\n  conversion_rate: makeKpi(\n    conversion, previousConversion, trailingConversion, pct\n  ),\n  aov: makeKpi(\n    aov, previousAov, trailingAov, money\n  ),\n  rps: makeKpi(\n    rps, previousRps, trailingRps, money\n  ),\n  gross_profit_per_session: makeKpi(\n    grossProfitPerSession,\n    previousGrossProfitPerSession,\n    trailingGrossProfitPerSession,\n    money\n  ),\n};\n\n// A1: Conversion drop\nconst baseline = trailingConversion;\nconst a1Threshold = baseline - Math.max(\n  thresholds.convDrop * baseline,\n  thresholds.convSe * Math.sqrt(\n    baseline * (1 - baseline) / sessions\n  )\n);\n\nconst a1Triggered = conversion < a1Threshold;\n\nconst a1 = {\n  id: \"A1\",\n  name: \"Conversion drop\",\n  status: a1Triggered ? \"triggered\" : \"not triggered\",\n  detail: `weekly ${pct(conversion)} vs threshold ${pct(a1Threshold)}; trailing-8 baseline ${pct(baseline)}`\n};\n\n// A2: Return-rate spike\nconst maturityCutoff = addDays(\n  lastOrderDate,\n  -(thresholds.refundDays + 6)\n);\n\nconst matureHistory = returnHistory\n  .filter(row => row.WeekStart <= maturityCutoff)\n  .map(row => ({\n    ...row,\n    rate: num(row.Orders) > 0\n      ? num(row.RefundedOrders) / num(row.Orders)\n      : 0\n  }));\n\nif (!matureHistory.length) {\n  throw new Error(\"Q3 contains no mature return-rate history.\");\n}\n\nconst medianReturnRate = median(\n  matureHistory.map(row => row.rate)\n);\n\nconst reportWeekMature = reportWeek <= maturityCutoff;\n\nconst evaluatedReturnWeek = reportWeekMature\n  ? matureHistory.find(row => row.WeekStart === reportWeek)\n  : matureHistory\n      .filter(row => row.WeekStart <= reportWeek)\n      .sort((a, b) => b.WeekStart.localeCompare(a.WeekStart))[0];\n\nif (!evaluatedReturnWeek) {\n  throw new Error(\"Could not find a mature week for A2 evaluation.\");\n}\n\nconst evaluatedReturnRate = evaluatedReturnWeek.rate;\nconst returnAlertLevel = thresholds.returnMultiplier * medianReturnRate;\n\nconst a2Triggered =\n  num(evaluatedReturnWeek.Orders) >= thresholds.returnMinOrders &&\n  evaluatedReturnRate > returnAlertLevel;\n\nconst currentReturnRate = num(current.Orders) > 0\n  ? num(current.RefundedOrders) / num(current.Orders)\n  : 0;\n\nkpis.return_rate = {\n  value: currentReturnRate,\n  display: pct(currentReturnRate),\n  status: reportWeekMature\n    ? \"mature\"\n    : \"immature: refunds still arriving\"\n};\n\nconst a2 = {\n  id: \"A2\",\n  name: \"Return-rate spike\",\n  status: reportWeekMature\n    ? (a2Triggered ? \"triggered\" : \"not triggered\")\n    : \"not evaluated for report week\",\n  detail: `evaluated week ${evaluatedReturnWeek.WeekStart}: ${pct(evaluatedReturnRate)} vs alert level ${pct(returnAlertLevel)}`\n};\n\n// A3: Product refund spike\nconst reportMonth = reportWeek.slice(0, 7);\nconst availableMonths = [...new Set(\n  productHistory.map(row => row.Month)\n)].sort();\n\nconst evaluationMonth = availableMonths.includes(reportMonth)\n  ? reportMonth\n  : availableMonths[availableMonths.length - 1];\n\nif (!evaluationMonth) {\n  throw new Error(\"Q4 contains no product refund history.\");\n}\n\nconst products = [...new Set(\n  productHistory.map(row => row.ProductName)\n)];\n\nconst productAlerts = [];\n\nfor (const productName of products) {\n  const productRows = productHistory.filter(\n    row => row.ProductName === productName &&\n      num(row.Items) >= thresholds.productMinItems\n  );\n\n  const eligibleRates = productRows.map(\n    row => num(row.RefundedItems) / num(row.Items)\n  );\n\n  const productMedian = median(eligibleRates);\n  const currentMonthRow = productRows.find(\n    row => row.Month === evaluationMonth\n  );\n\n  if (!currentMonthRow || !eligibleRates.length) continue;\n\n  const currentProductRate =\n    num(currentMonthRow.RefundedItems) / num(currentMonthRow.Items);\n\n  const productAlertLevel =\n    thresholds.productMultiplier * productMedian;\n\n  if (currentProductRate > productAlertLevel) {\n    productAlerts.push({\n      product: productName,\n      rate: pct(currentProductRate),\n      median: pct(productMedian),\n      alert_level: pct(productAlertLevel),\n    });\n  }\n}\n\nconst a3 = {\n  id: \"A3\",\n  name: \"Product refund spike\",\n  status: productAlerts.length ? \"triggered\" : \"not triggered\",\n  detail: productAlerts.length\n    ? `evaluated month ${evaluationMonth}; ${productAlerts.map(p =>\n        `${p.product}: ${p.rate} vs alert level ${p.alert_level}`\n      ).join(\"; \")}`\n    : `evaluated month ${evaluationMonth}; no product exceeded its alert threshold`,\n  products: productAlerts\n};\n\n// Top channels: aggregate device rows by channel\nconst channelTotals = {};\n\nfor (const row of channelHistory) {\n  const name = row.Channel;\n  if (!channelTotals[name]) channelTotals[name] = 0;\n  channelTotals[name] += num(row.Sessions);\n}\n\nconst topChannels = Object.entries(channelTotals)\n  .sort((a, b) => b[1] - a[1])\n  .slice(0, 3)\n  .map(([channel, channelSessions]) => ({\n    channel,\n    sessions_display: integer(channelSessions)\n  }));\n\nconst facts = {\n  report_week: reportWeek,\n  kpis,\n  alerts: [a1, a2, a3],\n  top_channels: topChannels,\n  caveats: [\n    \"Weeks start on Monday; partial weeks are excluded.\",\n    \"Refunds arrive late; return rates of the last two weeks are understated.\",\n    \"There is no marketing cost data, so no CAC or ROI.\",\n    \"The data is historical and ends on 2015-03-19.\",\n    \"Replay on historical data: refunds recorded after the report week are included.\"\n  ]\n};\n\nreturn [{ json: { facts } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        -288
+      ],
+      "id": "cdcf4005-4c3c-4045-802a-5fe0a24545d5",
+      "name": "Build Facts"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "36a4639b-7b36-4d96-92ae-93417c6fbc85",
+              "name": "conv_drop",
+              "value": "0.20",
+              "type": "number"
+            },
+            {
+              "id": "4ba5917c-599c-4937-ac73-239c8aaa2411",
+              "name": "conv_se",
+              "value": "2",
+              "type": "number"
+            },
+            {
+              "id": "d6957f6f-0fa6-4bd3-b1c8-cd70e0e9d49c",
+              "name": "ret_mult",
+              "value": 2,
+              "type": "number"
+            },
+            {
+              "id": "74650cf8-e0e9-4986-bbaa-805edb52411e",
+              "name": "ret_min_orders",
+              "value": 150,
+              "type": "number"
+            },
+            {
+              "id": "aaf1db3c-c483-4cb8-ab7b-effcec5984a5",
+              "name": "refund_days",
+              "value": 14,
+              "type": "number"
+            },
+            {
+              "id": "28b99358-08cf-4066-9e8c-7e5562868560",
+              "name": "product_mult",
+              "value": 2,
+              "type": "number"
+            },
+            {
+              "id": "c644ddfe-aa83-4cd1-89d5-bfa425597b2f",
+              "name": "product_min_items",
+              "value": "100",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -1472,
+        -144
+      ],
+      "id": "1f9e2908-8217-48f5-b554-89adabc15da9",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nDECLARE @requested_week date =\n    TRY_CONVERT(date, {{ $json.report_week ? \"'\" + $json.report_week + \"'\" : \"NULL\" }}, 23);\n\nDECLARE @report_week date;\n\nIF @requested_week IS NULL\nBEGIN\n    SELECT @report_week = MAX(WeekStart)\n    FROM dbo.vw_WeeklyKPIs\n    WHERE IsCompleteWeek = 1;\nEND\nELSE\nBEGIN\n    IF NOT EXISTS (\n        SELECT 1\n        FROM dbo.vw_WeeklyKPIs\n        WHERE WeekStart = @requested_week\n          AND IsCompleteWeek = 1\n    )\n    BEGIN\n        THROW 50001, 'Selected report week is not a complete week in the database.', 1;\n    END;\n\n    SET @report_week = @requested_week;\nEND;\n\nSELECT\n    CONVERT(varchar(10), @report_week, 23) AS report_week,\n    CONVERT(varchar(10),\n        (SELECT CAST(MAX(CreatedAt) AS date)\n         FROM dbo.Orders), 23) AS last_order_date;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.3,
+      "position": [
+        -1232,
+        -160
+      ],
+      "id": "1064b859-4fd1-48c1-9063-e5e372aef19b",
+      "name": "Microsoft SQL",
+      "credentials": {
+        "microsoftSql": {
+          "id": "5AHRzDXx8IQBvW0k",
+          "name": "Microsoft SQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    p.ProductName,\n    CONVERT(varchar(7), oi.CreatedAt, 120) AS Month,\n    COUNT(*) AS Items,\n    COUNT(r.OrderItemRefundID) AS RefundedItems\nFROM dbo.OrderItems AS oi\nJOIN dbo.Products AS p\n    ON p.ProductID = oi.ProductID\nLEFT JOIN dbo.OrderItemRefunds AS r\n    ON r.OrderItemID = oi.OrderItemID\nWHERE oi.CreatedAt >= '2013-01-01'\n  AND oi.CreatedAt < DATEFROMPARTS(\n        YEAR(DATEADD(DAY, -14, '{{ $(\"Microsoft SQL\").first().json.last_order_date }}')),\n        MONTH(DATEADD(DAY, -14, '{{ $(\"Microsoft SQL\").first().json.last_order_date }}')),\n        1\n    )\nGROUP BY\n    p.ProductName,\n    CONVERT(varchar(7), oi.CreatedAt, 120)\nORDER BY\n    Month,\n    p.ProductName;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.3,
+      "position": [
+        -624,
+        -144
+      ],
+      "id": "8c596fd4-87ae-46fc-9d3a-6c327cb7d1e2",
+      "name": "Q4 Product Refunds",
+      "executeOnce": true,
+      "credentials": {
+        "microsoftSql": {
+          "id": "5AHRzDXx8IQBvW0k",
+          "name": "Microsoft SQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify($json.facts) }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": " You write a short weekly sales report for the sales manager of an online toy store. You receive a JSON object called facts.  RULES: 1. Use only numbers present in facts. Copy all *_display strings exactly. Never calculate, round, estimate, or convert numbers. 2. Never claim a cause. If mentioning a possible cause, label it as a hypothesis and state that the data does not prove it. Prefer \"cause unknown\". 3. Never mention CAC, ROI, budgets, or advice to cut or scale any channel, product, or campaign. 4. Report all three alerts in facts.alerts: A1, A2, and A3. Include each alert's exact ID, name, and status, even if not triggered. Never omit or combine alerts. 5. Include every item in facts.caveats under \"Data caveats\", copied exactly, character for character. 6. Structure:    - Summary: exactly 2 sentences.    - KPI table: this week, previous week, change, trailing 8-week.    - Alerts.    - Data caveats. 7. Maximum 250 words outside the table. 8. Output Markdown only.  CRITICAL: - Never calculate percentage changes or any other numbers yourself. - Use only exact display strings supplied in facts. - Do not paraphrase caveats. - Do not include percentage changes or numerical comparisons in the Summary. - Describe weekly performance using supplied KPI values only. - The KPI table must be valid Markdown, with a blank line before and after it. - Do not put the table inside a paragraph."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        64,
+        -96
+      ],
+      "id": "53f3c1a1-5661-4179-b7f2-53c55fd3d995",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": "qwen/qwen3-coder-flash",
+        "options": {
+          "maxTokens": 2000,
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        160
+      ],
+      "id": "34e73a2d-7078-4c77-ab33-b737bbcbd526",
+      "name": "OpenRouter Chat Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "lEBqvl0GuBTSOZ7B",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst report = $('Basic LLM Chain').first().json.text ?? '';\nconst facts = $('Build Facts').first().json.facts;\n\nconst reasons = [];\n\nif (!facts) {\n  throw new Error('Facts not found in Build Facts output.');\n}\n\n// 1. Collect all allowed numbers and dates from Facts\nconst allowedNumbers = [];\nconst allowedDates = [];\n\nfunction collectAllowed(value) {\n  if (typeof value === 'number') {\n    allowedNumbers.push(value);\n  } else if (typeof value === 'string') {\n    const dates = value.match(/\\b\\d{4}-\\d{2}-\\d{2}\\b/g) || [];\n    allowedDates.push(...dates);\n\n    const withoutDates = value.replace(/\\b\\d{4}-\\d{2}-\\d{2}\\b/g, ' ');\n    const nums = withoutDates.match(/[-+]?\\d[\\d,]*(?:\\.\\d+)?/g) || [];\n\n    for (const n of nums) {\n      allowedNumbers.push(Number(n.replace(/,/g, '')));\n    }\n  } else if (Array.isArray(value)) {\n    value.forEach(collectAllowed);\n  } else if (value && typeof value === 'object') {\n    Object.values(value).forEach(collectAllowed);\n  }\n}\n\ncollectAllowed(facts);\n\n// 2. Extract numbers and dates from the report\nconst reportDates = report.match(/\\b\\d{4}-\\d{2}-\\d{2}\\b/g) || [];\n\nif (reportDates.some(date => !allowedDates.includes(date))) {\n  reasons.push('Report contains a date not found in Facts.');\n}\n\nconst reportWithoutDates = report\n  .replace(/\\b\\d{4}-\\d{2}-\\d{2}\\b/g, ' ')\n  .replace(/Trailing 8 Weeks/gi, 'Trailing Eight Weeks');\n\nconst reportNumbers =\n  reportWithoutDates.match(/[-+]?\\d[\\d,]*(?:\\.\\d+)?/g) || [];\n\nfor (const token of reportNumbers) {\n  const number = Number(token.replace(/,/g, ''));\n\n  const allowed = allowedNumbers.some(\n    n => Math.abs(n - number) <= 0.005\n  );\n\n  if (!allowed) {\n    reasons.push(`Unauthorized number: ${token}`);\n  }\n}\n\n// 3. Check prohibited language outside exact caveat text\nlet textToCheck = report;\n\nfor (const caveat of facts.caveats || []) {\n  textToCheck = textToCheck.replace(caveat, '');\n}\n\nconst prohibited = /\\b(CAC|ROI|because|caused|due to)\\b/i;\n\nif (prohibited.test(textToCheck)) {\n  reasons.push('Report contains prohibited wording.');\n}\n\n// 4. Check every alert ID, name and status\nfor (const alert of facts.alerts || []) {\n  if (!report.includes(alert.id)) {\n    reasons.push(`Missing alert ID: ${alert.id}`);\n  }\n\n  if (!report.includes(alert.name)) {\n    reasons.push(`Missing alert name: ${alert.name}`);\n  }\n\n  if (!report.toLowerCase().includes(alert.status.toLowerCase())) {\n    reasons.push(`Missing alert status: ${alert.id}`);\n  }\n}\n\n// 5. Check every caveat\nfor (const caveat of facts.caveats || []) {\n  if (!report.includes(caveat)) {\n    reasons.push(`Missing or modified caveat: ${caveat}`);\n  }\n}\n\nreturn [{\n  json: {\n    passed: reasons.length === 0,\n    reasons\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        -240
+      ],
+      "id": "3fea7c80-ee64-4783-acea-2633d4c6a612",
+      "name": "Code Validate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "2117a360-467a-4027-bfd0-eb0675c26f5f",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        624,
+        -224
+      ],
+      "id": "44f3df91-4596-4627-8126-19e42da8444a",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst facts = $('Build Facts').first().json.facts;\n\nif (!facts) {\n  throw new Error('Facts not found in Build Facts output.');\n}\n\nconst kpis = facts.kpis;\n\nconst kpiRows = [\n  ['Sessions', kpis.sessions],\n  ['Orders', kpis.orders],\n  ['Conversion Rate', kpis.conversion_rate],\n  ['AOV', kpis.aov],\n  ['RPS', kpis.rps],\n  ['Gross Profit per Session', kpis.gross_profit_per_session],\n];\n\nlet report = `Automatic narrative failed validation; showing the data only.\n\n# Weekly Sales Report\n\nReport week: ${facts.report_week}\n\nThis report presents the weekly sales performance using the supplied data. The narrative failed validation, so no additional interpretation is provided.\n\n## KPI Summary\n\n| Metric | This Week | Previous Week | Change | Trailing 8 Weeks |\n|---|---:|---:|---:|---:|\n`;\n\nfor (const [name, kpi] of kpiRows) {\n  report += `| ${name} | ${kpi.display} | ${kpi.prev_display} | ${kpi.change_display} | ${kpi.trailing8_display} |\\n`;\n}\n\nreport += `| Return Rate | ${kpis.return_rate.display} | — | — | — |\\n`;\n\nreport += `\\n## Alerts\\n`;\n\nfor (const alert of facts.alerts) {\n  report += `- **${alert.id} — ${alert.name}: ${alert.status}** — ${alert.detail}\\n`;\n}\n\nreport += `\\n## Top Channels\\n\\n| Channel | Sessions |\\n|---|---:|\\n`;\n\nfor (const channel of facts.top_channels) {\n  report += `| ${channel.channel} | ${channel.sessions_display} |\\n`;\n}\n\nreport += `\\n## Data caveats\\n`;\n\nfor (const caveat of facts.caveats) {\n  report += `- ${caveat}\\n`;\n}\n\nreturn [{\n  json: {\n    report_text: report,\n    used_fallback: true,\n    report_week: facts.report_week,\n    facts\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        16
+      ],
+      "id": "e43506ff-0aa8-46d2-a2ef-f6e4d18ccb5d",
+      "name": "Fallback Report"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1184,
+        -224
+      ],
+      "id": "85cff759-d0bd-4714-bd8c-b08b95e25871",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const report = $('Basic LLM Chain').first().json.text ?? '';\nconst facts = $('Build Facts').first().json.facts;\n\nreturn [{\n  json: {\n    report_text: report,\n    used_fallback: false,\n    report_week: facts.report_week,\n    facts\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        -432
+      ],
+      "id": "ee70a882-187e-43fe-92e9-61752c92dd43",
+      "name": "Prepare LLM Report"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json;\nconst facts = item.facts;\n\nif (!facts) {\n  throw new Error('Facts not found.');\n}\n\nconst esc = (value) => String(value ?? '')\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;')\n  .replace(/'/g, '&#39;');\n\nconst k = facts.kpis;\n\nconst kpiRows = [\n  ['Sessions', k.sessions],\n  ['Orders', k.orders],\n  ['Conversion Rate', k.conversion_rate],\n  ['AOV', k.aov],\n  ['RPS', k.rps],\n  ['Gross Profit per Session', k.gross_profit_per_session],\n];\n\nconst kpiTable = kpiRows.map(([name, metric]) => `\n  <tr>\n    <td>${esc(name)}</td>\n    <td>${esc(metric.display)}</td>\n    <td>${esc(metric.prev_display)}</td>\n    <td>${esc(metric.change_display)}</td>\n    <td>${esc(metric.trailing8_display)}</td>\n  </tr>\n`).join('');\n\nconst returnRow = `\n  <tr>\n    <td>Return Rate</td>\n    <td>${esc(k.return_rate.display)}</td>\n    <td>—</td>\n    <td>—</td>\n    <td>—</td>\n  </tr>\n`;\n\nconst alertRows = facts.alerts.map(alert => `\n  <li>\n    <strong>${esc(alert.id)} — ${esc(alert.name)}:</strong>\n    ${esc(alert.status)} — ${esc(alert.detail)}\n  </li>\n`).join('');\n\nconst channelRows = facts.top_channels.map(channel => `\n  <tr>\n    <td>${esc(channel.channel)}</td>\n    <td>${esc(channel.sessions_display)}</td>\n  </tr>\n`).join('');\n\nconst caveatRows = facts.caveats.map(caveat =>\n  `<li>${esc(caveat)}</li>`\n).join('');\n\nconst html = `\n<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n<style>\nbody { font-family: Arial, sans-serif; color: #222; line-height: 1.5; }\ntable { border-collapse: collapse; width: 100%; margin: 16px 0; }\nth, td { border: 1px solid #ddd; padding: 8px; text-align: left; }\nth { background: #f2f2f2; }\nh1, h2 { color: #333; }\n</style>\n</head>\n<body>\n<h1>Weekly Sales Report</h1>\n<p>Report week: ${esc(facts.report_week)}</p>\n\n<h2>KPI Summary</h2>\n<table>\n<thead>\n<tr>\n<th>Metric</th><th>This Week</th><th>Previous Week</th>\n<th>Change</th><th>Trailing 8 Weeks</th>\n</tr>\n</thead>\n<tbody>\n${kpiTable}\n${returnRow}\n</tbody>\n</table>\n\n<h2>Alerts</h2>\n<ul>${alertRows}</ul>\n\n<h2>Top Channels</h2>\n<table>\n<thead><tr><th>Channel</th><th>Sessions</th></tr></thead>\n<tbody>${channelRows}</tbody>\n</table>\n\n<h2>Data Caveats</h2>\n<ul>${caveatRows}</ul>\n</body>\n</html>\n`;\n\nreturn [{\n  json: {\n    html,\n    report_week: facts.report_week,\n    used_fallback: item.used_fallback,\n    facts\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        -224
+      ],
+      "id": "3fadc915-f8c9-46c6-991e-adfaf8288e92",
+      "name": "Build HTML Report"
+    },
+    {
+      "parameters": {
+        "sendTo": "samyarmosayebii@gmail.com",
+        "subject": "=Weekly Sales Report - {{ $json.report_week }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        -224
+      ],
+      "id": "fc620839-234f-4221-87ed-4df1cdb8d474",
+      "name": "Send a message",
+      "webhookId": "e742c25c-9d24-4acb-b823-7c61fba52468",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kt74UWFsupPmqwwg",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO dbo.ReportRuns\n(\n    ReportWeek,\n    AlertsTriggered,\n    ValidatorPassed,\n    UsedFallback,\n    LlmModel,\n    ReportText\n)\nVALUES\n(\n    '{{ $(\"Build HTML Report\").first().json.report_week }}',\n    {{ $(\"Build HTML Report\").first().json.facts.alerts.filter(a => a.status === 'triggered').length }},\n    {{ $(\"Code Validate\").first().json.passed ? 1 : 0 }},\n    {{ $(\"Build HTML Report\").first().json.used_fallback ? 1 : 0 }},\n    'qwen/qwen3-coder-flash',\n    N'{{ $(\"Merge\").first().json.report_text.replace(/'/g, \"''\") }}'\n);",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.3,
+      "position": [
+        1904,
+        -224
+      ],
+      "id": "085374c6-9e84-40b7-ab25-019e945ba667",
+      "name": "Log Run",
+      "credentials": {
+        "microsoftSql": {
+          "id": "5AHRzDXx8IQBvW0k",
+          "name": "Microsoft SQL account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Microsoft SQL1": {
+      "main": [
+        [
+          {
+            "node": "Q3 return history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Q3 return history": {
+      "main": [
+        [
+          {
+            "node": "Q4 Product Refunds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Q5 Channel and Device": {
+      "main": [
+        [
+          {
+            "node": "Build Facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Microsoft SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Microsoft SQL": {
+      "main": [
+        [
+          {
+            "node": "Microsoft SQL1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Q4 Product Refunds": {
+      "main": [
+        [
+          {
+            "node": "Q5 Channel and Device",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Facts": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Code Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Validate": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Prepare LLM Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Report": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Prepare LLM Report": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Build HTML Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build HTML Report": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        [
+          {
+            "node": "Log Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Europe/Berlin",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": true
+  },
+  "versionId": "65aa1ac3-ce5b-4caf-a74e-bd722e7a431c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6db167fff3b1923a4582e5d4f5d2d6bdfca9b62d380ddaf7a292010aff41b192"
+  },
+  "nodeGroups": [],
+  "id": "vSkefW3n2BYfWwTN",
+  "tags": []
+}
