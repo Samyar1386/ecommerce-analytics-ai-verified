@@ -784,7 +784,7 @@ USE master;
 GO
 
 CREATE LOGIN n8n_user
-WITH PASSWORD = N'Samyar2253',
+WITH PASSWORD = N'',
      CHECK_POLICY = ON;
 GO
 
